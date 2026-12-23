@@ -3,7 +3,7 @@ const state={agents:[],events:[],settings:JSON.parse(localStorage.getItem("cloud
 const roles=[
 {name:"Architect",description:"Breaks the task into a system plan, interfaces, and milestones.",instruction:"Create a complete implementation plan, architecture, interfaces, and milestones."},
 {name:"Researcher",description:"Investigates technical options, APIs, dependencies, and assumptions.",instruction:"Analyze the task and the architect plan. Identify technical options, dependencies, API considerations, and assumptions. Be clear when live web research is unavailable."},
-{name:"Builder",description:"Turns the plan into concrete code, files, and implementation steps.",instruction:"Produce the concrete implementation: code where useful, file structure, configuration, and exact steps. Do not claim to have changed the user's computer."},
+{name:"Builder",description:"Turns the plan into concrete code, files, and implementation steps.",instruction:"Implement the requested work using connected desktop tools when appropriate. Inspect before changing files or UI. Verify every action from its tool result and never claim an action succeeded unless it did."},
 {name:"Reviewer",description:"Reviews the work for correctness, security, missing pieces, and test coverage.",instruction:"Independently review the plan and proposed implementation. Find bugs, security risks, missing requirements, and provide a test checklist."}
 ];
 function cfg(){return state.settings;}
@@ -43,7 +43,7 @@ async function runTask(){
    const context=i===0?"":"\n\nPrevious agent work:\n"+previous;
    const prompt=agent.instruction+"\n\nUser request:\n"+task+context+"\n\nBe specific and produce useful work. You are one agent in a collaborative team. Clearly state assumptions. Never claim you performed local desktop actions; request approval for any such action.";
    try{
-    const result=await api("/api/chat",{method:"POST",body:JSON.stringify({provider,model:cfg().model||undefined,messages:[{role:"system",content:"You are "+agent.name+" in CloudSwarm, a collaborative multi-agent development team. Your role: "+agent.description},{role:"user",content:prompt}]})});
+    const result=await api("/api/chat",{method:"POST",body:JSON.stringify({provider,model:cfg().model||undefined,enable_desktop_tools:true,messages:[{role:"system",content:"You are "+agent.name+" in CloudSwarm, a collaborative multi-agent development team. Your role: "+agent.description},{role:"user",content:prompt}]})});
     agent.output=result.text;agent.model=result.provider+" / "+result.model;agent.status="complete";previous+="\n\n### "+agent.name+"\n"+result.text;addEvent("success",agent.name+" completed using "+result.provider+".");
    }catch(e){agent.status="error";agent.output=e.message;previous+="\n\n### "+agent.name+" failed\n"+e.message;addEvent("error",agent.name+" failed: "+e.message);}
    renderAgents();
