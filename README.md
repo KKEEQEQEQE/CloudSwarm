@@ -1,87 +1,64 @@
 # CloudSwarm
 
-CloudSwarm is a cloud-orchestrated, multi-agent desktop workspace. The dashboard is hosted on GitHub Pages, the control plane runs on Cloudflare Workers + Durable Objects, and a small Windows bridge connects your PC over an outbound secure WebSocket.
+CloudSwarm is a lightweight local-first multi-agent desktop workspace. The dashboard is a static GitHub Pages site. A small Python service runs on your Windows PC, calls cloud AI providers, and performs explicitly approved desktop actions.
 
 ## Architecture
 
-- **Dashboard:** static HTML/CSS/JS on GitHub Pages.
-- **Cloud control plane:** Cloudflare Worker + Durable Object for provider calls, live bridge status, command routing, and events.
-- **Windows bridge:** Python process that connects outward to the Worker. It never opens an inbound port.
-- **AI providers:** OpenRouter, NVIDIA NIM, Groq, and Google Gemini. Provider keys stay in Worker secrets.
+- **Dashboard:** GitHub Pages, served from this repository.
+- **Local controller:** Python/FastAPI bound only to `127.0.0.1`; it is not exposed to your network.
+- **AI:** NVIDIA NIM, Groq, OpenRouter, or Gemini APIs. Models run in the cloud, not on your PC.
+- **Desktop bridge:** The local controller uses Windows UI Automation and a restricted workspace for file operations.
 
-GitHub Pages cannot run the persistent backend or control a PC. Deploy the Worker separately from this same repository.
+No Cloudflare, Render, or other backend hosting account is needed. Your PC must be on while you use the agents. AI provider API usage may have free-tier quotas and is not guaranteed to be unlimited.
 
-## Quick start
+## Quick start (Windows)
 
-### 1. Deploy the cloud backend
+1. Download or clone this repository.
+2. Install Python 3.11+.
+3. Open PowerShell in the repository folder and run:
 
-1. Create a free Cloudflare account and install Node.js.
-2. From the repository root run:
-   `npm install`
-3. Create a random access token (at least 32 characters).
-4. Run `npx wrangler secret put CLOUDSWARM_ACCESS_TOKEN` and paste the token.
-5. Add any provider secrets you want:
-   - `npx wrangler secret put OPENROUTER_API_KEY`
-   - `npx wrangler secret put NVIDIA_API_KEY`
-   - `npx wrangler secret put GROQ_API_KEY`
-   - `npx wrangler secret put GEMINI_API_KEY`
-6. Deploy with `npm run deploy`.
-7. Copy the deployed Worker URL (for example, `https://cloudswarm-api.<your-subdomain>.workers.dev`).
+   ```powershell
+   py -3 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r bridge/requirements.txt
+   Copy-Item bridge/config.example.json bridge/config.json
+   notepad bridge/config.json
+   ```
 
-Cloudflare may ask you to enable Workers and Durable Objects for your account. Check the current Cloudflare dashboard if plan limits or setup screens differ.
+4. In `bridge/config.json`, set at least one provider API key and choose a workspace folder. API keys stay in this local file and are not committed to Git.
+5. Start CloudSwarm:
 
-### 2. Publish the dashboard
+   ```powershell
+   .\.venv\Scripts\python.exe local_server.py
+   ```
 
-The included GitHub Actions workflow deploys the static dashboard to GitHub Pages on pushes to `main`. In GitHub, open **Settings → Pages** and set the source to **GitHub Actions** if it is not already selected.
+6. Open the GitHub Pages dashboard: `https://KKEEQEQEQE.github.io/CloudSwarm/`
+7. In Settings, use the local API address `http://127.0.0.1:8765`, choose your provider, and test the connection.
 
-Dashboard URL: `https://KKEEQEQEQE.github.io/CloudSwarm/`
+The controller binds to localhost only. It does not accept connections from other computers on your Wi-Fi. Keep the terminal open while CloudSwarm is in use; press Ctrl+C to stop it.
 
-In the dashboard Settings panel, enter the Worker URL and the access token. They are kept in this browser's local storage. Do not share the token or commit it to the repository.
+## Performance
 
-### 3. Start the Windows bridge
+- AI inference happens on provider servers, not your PC.
+- The local controller is idle except when requests are made.
+- Screen streaming is off by default. Enable it only if needed; it captures at a low frame rate and only while a dashboard is connected.
+- Avoid running multiple swarms at once. The dashboard runs one task at a time.
+- Roblox Studio, Blender, and other applications still use their normal system resources.
 
-Use Python 3.11 or newer:
+## Safety
 
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r bridge/requirements.txt
-Copy-Item bridge/config.example.json bridge/config.json
-```
-
-Edit `bridge/config.json` with your Worker URL, the same access token, and a workspace folder. Then run:
-
-```powershell
-python bridge/bridge.py
-```
-
-Keep the bridge running while you want CloudSwarm to access your PC. It connects outbound and can be stopped at any time with Ctrl+C.
-
-## Safety model
-
-- The bridge only connects outbound; it does not expose an inbound PC port.
-- File operations are restricted to the configured workspace.
-- Shell, mouse/keyboard control, and app launching require local approval in the bridge terminal.
-- UI Automation can inspect accessible windows and controls; clicking controls and typing require explicit local approval and the opt-in input setting.
-- Live screen streaming is opt-in and can be enabled in `bridge/config.json` with `screen_stream_enabled: true`; it sends low-rate preview frames to connected dashboards.
-- Only explicitly supported operations are accepted. This is not an unrestricted remote shell.
-- Keep your access token private. Rotate it immediately if exposed.
-- Use a dedicated workspace and avoid granting access to personal or sensitive folders.
+- The server listens only on `127.0.0.1`, never `0.0.0.0`.
+- File access is limited to the configured workspace.
+- App launches, commands, file writes, and desktop input require local terminal approval by default.
+- Mouse/keyboard automation is disabled by default and must be explicitly enabled in config.
+- Screen streaming is disabled by default.
+- Keep provider keys in `bridge/config.json`; never paste them into public source files or commit that file.
 
 ## Current capabilities
 
-- Multi-agent task planning and separate agent workspaces in the dashboard.
-- Provider/model selection and server-side AI requests.
-- Live bridge connection status and event log.
-- Approved desktop actions: list/read/write workspace files, open approved apps, run a small safe command set, inspect accessible application windows, and optional UI automation/input.
-- Optional live desktop preview over the authenticated WebSocket (enable it locally in bridge config).
-- One desktop-control channel prevents agents from issuing simultaneous actions.
+- Four sequential agents: Architect, Researcher, Builder, and Reviewer.
+- Separate tabs/workspaces for each agent's output.
+- Cloud AI provider selection with automatic fallback.
+- Local file listing/reading/writing, approved app launching, restricted commands, window inspection, and optional UI automation.
+- Optional low-rate live desktop preview.
 
-## Development
-
-```powershell
-npm install
-npm run dev
-``
-
-The Worker runs locally at the Wrangler development URL. Configure the dashboard API URL to that local URL for local testing.
+This is a local-first controller, not an always-on cloud agent. It only works while your PC and the local server are running.
