@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "config.json"
 SAFE_COMMANDS = {
     "whoami": ["whoami"],
-    "pwd": ["cd"],
+    "pwd": ["cmd", "/c", "cd"],
     "python --version": ["python", "--version"],
     "git --version": ["git", "--version"],
     "dir": ["cmd", "/c", "dir"]
