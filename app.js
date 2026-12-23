@@ -17,7 +17,7 @@ $("new-task").onclick=()=>{setView("overview");$("task-input").focus();};
 function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function renderAgents(){
  const cards=state.agents.length?state.agents.map((a,i)=>'<article class="agent-card '+(i===state.activeAgent?'selected':'')+'" data-agent-index="'+i+'"><span class="agent-tag">'+escapeHtml(a.status.toUpperCase())+'</span><h4>'+escapeHtml(a.name)+'</h4><p>'+escapeHtml(a.description)+'</p><small class="agent-model">'+escapeHtml(a.model||"Waiting for model")+'</small></article>').join(""):'<div class="empty">Your agents will appear here when you start a task.</div>';
- $("agent-cards").innerHTML=cards;$("agents-full").innerHTML=cards;$("stat-agents").textContent=state.agents.filter(a=>a.status==="complete").length+"/"+state.agents.length;
+ $("agent-cards").innerHTML=cards;if($("agents-full"))$("agents-full").innerHTML=cards;$("stat-agents").textContent=state.agents.filter(a=>a.status==="complete").length+"/"+state.agents.length;
  document.querySelectorAll("[data-agent-index]").forEach(el=>el.onclick=()=>{state.activeAgent=Number(el.dataset.agentIndex);renderAgents();renderAgentWorkspace();});
  renderAgentWorkspace();
 }
