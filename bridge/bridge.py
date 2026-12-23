@@ -27,6 +27,38 @@ APPROVED_APPS = {
     "explorer": ["explorer.exe"]
 }
 
+
+def find_app_executable(app):
+    import os
+    import shutil
+    roots = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Roblox" / "Versions",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Roblox" / "Versions",
+        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Roblox" / "Versions",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Blender Foundation",
+        Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Blender Foundation",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Blender Foundation"
+    ]
+    if app == "notepad":
+        candidate = Path(os.environ.get("WINDIR", "C:/Windows")) / "System32" / "notepad.exe"
+        if candidate.is_file():
+            return candidate
+    if app == "explorer":
+        candidate = Path(os.environ.get("WINDIR", "C:/Windows")) / "explorer.exe"
+        if candidate.is_file():
+            return candidate
+    executable = "RobloxStudioBeta.exe" if app == "RobloxStudioBeta" else "blender.exe"
+    found = shutil.which(executable)
+    if found:
+        return Path(found)
+    for root in roots:
+        if not root.exists():
+            continue
+        matches = list(root.glob(f"version-*/{executable}")) if app == "RobloxStudioBeta" else list(root.glob(f"*/{executable}")) + list(root.glob(executable))
+        if matches:
+            return matches[-1]
+    raise FileNotFoundError(f"Could not locate {executable}.")
+
 def load_config():
     if not CONFIG_PATH.exists():
         raise SystemExit("Missing bridge/config.json. Copy config.example.json and configure it first.")
@@ -93,7 +125,8 @@ def handle_command(action, args, config):
             raise ValueError("Application is not on the approved app list.")
         if not approve(f"Launch application: {app}", config):
             raise PermissionError("User denied app launch.")
-        subprocess.Popen(APPROVED_APPS[app], shell=False)
+        executable = find_app_executable(app)
+        subprocess.Popen([str(executable)], shell=False)
         return {"ok": True, "message": f"Launch request sent for {app}."}
     if action == "screenshot":
         from mss import mss
