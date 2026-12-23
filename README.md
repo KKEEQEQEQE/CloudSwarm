@@ -61,7 +61,9 @@ Keep the bridge running while you want CloudSwarm to access your PC. It connects
 
 - The bridge only connects outbound; it does not expose an inbound PC port.
 - File operations are restricted to the configured workspace.
-- Shell, mouse/keyboard control, and app launching require local approval in the bridge terminal.\n- UI Automation can inspect accessible windows and controls; clicking controls and typing require explicit local approval and the opt-in input setting.\n- Live screen streaming is opt-in and can be enabled in `bridge/config.json` with `screen_stream_enabled: true`; it sends low-rate preview frames to connected dashboards.
+- Shell, mouse/keyboard control, and app launching require local approval in the bridge terminal.
+- UI Automation can inspect accessible windows and controls; clicking controls and typing require explicit local approval and the opt-in input setting.
+- Live screen streaming is opt-in and can be enabled in `bridge/config.json` with `screen_stream_enabled: true`; it sends low-rate preview frames to connected dashboards.
 - Only explicitly supported operations are accepted. This is not an unrestricted remote shell.
 - Keep your access token private. Rotate it immediately if exposed.
 - Use a dedicated workspace and avoid granting access to personal or sensitive folders.
@@ -71,7 +73,8 @@ Keep the bridge running while you want CloudSwarm to access your PC. It connects
 - Multi-agent task planning and separate agent workspaces in the dashboard.
 - Provider/model selection and server-side AI requests.
 - Live bridge connection status and event log.
-- Approved desktop actions: list/read/write workspace files, open approved apps, run a small safe command set, inspect accessible application windows, and optional UI automation/input.\n- Optional live desktop preview over the authenticated WebSocket (enable it locally in bridge config).
+- Approved desktop actions: list/read/write workspace files, open approved apps, run a small safe command set, inspect accessible application windows, and optional UI automation/input.
+- Optional live desktop preview over the authenticated WebSocket (enable it locally in bridge config).
 - One desktop-control channel prevents agents from issuing simultaneous actions.
 
 ## Development
