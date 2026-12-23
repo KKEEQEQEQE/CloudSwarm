@@ -34,12 +34,13 @@ function connectLive(){if(state.live)state.live.close();const socketUrl=base().r
 async function refresh(){try{await api("/api/status");$("connection-dot").classList.add("on");$("connection-label").textContent="Local controller online";$("stat-bridge").textContent="Online";$("desktop-status").textContent="Connected";$("api-state").textContent="Local API connected";const events=await api("/api/events");state.events=events.events||[];renderEvents();}catch(e){$("api-state").textContent="Start local server";$("connection-dot").classList.remove("on");$("connection-label").textContent="Local controller offline";$("stat-bridge").textContent="Offline";}}
 async function runTask(options={}){
  const task=(options.task||$("task-input").value).trim();if(!task||state.busy)return;
- const mode=options.mode||"swarm";const selectedRole=options.agent||"Builder";
+ const mode=options.mode||$("task-mode")?.value||"swarm";const selectedRole=options.agent||$("task-agent")?.value||"Builder";
  const projectId=options.projectId||$("task-project")?.value||null;const project=projectId?state.projects.find(p=>p.id===projectId):null;
  const historyItem={id:crypto.randomUUID(),task,mode,agent:mode==="single"?selectedRole:null,status:"working",started_at:Date.now(),outputs:[]};
  state.busy=true;$("run-task").disabled=true;$("run-task").textContent=mode==="single"?"Agent working…":"Agents working…";
  const selectedRoles=mode==="single"?roles.filter(r=>r.name===selectedRole):roles;
- state.agents=selectedRoles.map(r=>({...r,status:"queued",output:""}));state.activeAgent=0;renderAgents();setView("agents");
+ if(mode==="single"&&selectedRoles.length!==1){state.busy=false;$("run-task").disabled=false;throw Error("Single-agent mode could not resolve the selected agent: "+selectedRole);}
+ state.agents=selectedRoles.map(r=>({...r,status:"queued",output:""}));state.activeAgent=0;addEvent("info",mode==="single"?"Single-agent run: "+selectedRole+" only.":"Full swarm run: all four agents.");renderAgents();setView("agents");
  const provider=$("task-provider")?.value||cfg().provider||"auto";let previous="";
  try{
   for(let i=0;i<selectedRoles.length;i++){
