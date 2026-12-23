@@ -41,7 +41,7 @@ async function runTask(){
   for(let i=0;i<roles.length;i++){
    const agent=state.agents[i];agent.status="working";state.activeAgent=i;renderAgents();addEvent("info",agent.name+" started.");
    const context=i===0?"":"\n\nPrevious agent work:\n"+previous;
-   const prompt=agent.instruction+"\n\nUser request:\n"+task+context+"\n\nBe specific and produce useful work. You are one agent in a collaborative team. Clearly state assumptions. Never claim you performed local desktop actions; request approval for any such action.";
+   const prompt=agent.instruction+"\n\nUser request:\n"+task+context+"\n\nBe specific and produce useful work. You are one agent in a collaborative team. You can use desktop_command to inspect windows, open approved apps, and read/write files inside the configured workspace. Use tools for real work when requested. Verify results and never claim success unless the tool confirms it. Do not run unrelated actions.";
    try{
     const result=await api("/api/chat",{method:"POST",body:JSON.stringify({provider,model:cfg().model||undefined,enable_desktop_tools:true,messages:[{role:"system",content:"You are "+agent.name+" in CloudSwarm, a collaborative multi-agent development team. Your role: "+agent.description},{role:"user",content:prompt}]})});
     agent.output=result.text;agent.model=result.provider+" / "+result.model;agent.status="complete";previous+="\n\n### "+agent.name+"\n"+result.text;addEvent("success",agent.name+" completed using "+result.provider+".");
