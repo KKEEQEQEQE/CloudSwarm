@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import io
 import os
 import subprocess
 import sys
@@ -120,7 +121,81 @@ def handle_command(action, args, config):
             text = str(args.get("text", ""))[:300]
             pyautogui.write(text, interval=0.02)
         return {"ok": True, "message": f"Desktop {action} action completed."}
+    if action == "inspect_windows":
+        from pywinauto import Desktop
+        rows = []
+        for window in Desktop(backend="uia").windows():
+            title = window.window_text()
+            if title:
+                rows.append({"title": title[:180], "handle": int(window.handle), "visible": bool(window.is_visible())})
+        return {"ok": True, "message": f"Found {len(rows)} windows.", "windows": rows[:80]}
+    if action == "inspect_window":
+        from pywinauto import Desktop
+        title = str(args.get("title", ""))
+        if not title:
+            raise ValueError("Enter a window title.")
+        matches = Desktop(backend="uia").windows(title_re=".*" + __import__("re").escape(title) + ".*")
+        if not matches:
+            raise FileNotFoundError("No matching window was found.")
+        controls = []
+        for control in matches[0].descendants()[:180]:
+            info = control.element_info
+            controls.append({"name": (info.name or "")[:120], "type": info.control_type, "automation_id": info.automation_id, "enabled": bool(control.is_enabled()), "visible": bool(control.is_visible())})
+        return {"ok": True, "message": f"Inspected {len(controls)} UI controls.", "controls": controls}
+    if action == "click_control":
+        if not config.get("allow_mouse_keyboard", False):
+            raise PermissionError("Desktop input is disabled in bridge/config.json.")
+        from pywinauto import Desktop
+        title = str(args.get("title", ""))
+        target = str(args.get("control", ""))
+        if not title or not target:
+            raise ValueError("Window title and control name or automation ID are required.")
+        if not approve(f"Click UI control '{target}' in '{title}'", config):
+            raise PermissionError("User denied UI control click.")
+        matches = Desktop(backend="uia").windows(title_re=".*" + __import__("re").escape(title) + ".*")
+        if not matches:
+            raise FileNotFoundError("Window not found.")
+        for control in matches[0].descendants():
+            info = control.element_info
+            if target == (info.name or "") or target == (info.automation_id or ""):
+                control.click_input()
+                return {"ok": True, "message": f"Clicked {target}."}
+        raise FileNotFoundError("No matching accessible UI control was found.")
+    if action == "type_text":
+        if not config.get("allow_mouse_keyboard", False):
+            raise PermissionError("Desktop input is disabled in bridge/config.json.")
+        if not approve("Type text into the currently focused application", config):
+            raise PermissionError("User denied text entry.")
+        import pyautogui
+        text = str(args.get("text", ""))[:500]
+        pyautogui.write(text, interval=0.015)
+        return {"ok": True, "message": f"Typed {len(text)} characters."}
     raise ValueError("Unknown action.")
+
+async def stream_screen(socket, config):
+    if not config.get("screen_stream_enabled", False):
+        return
+    from mss import mss
+    from PIL import Image
+    fps = max(1, min(3, int(config.get("screen_fps", 1))))
+    max_width = max(480, min(1600, int(config.get("screen_width", 1000))))
+    def capture():
+        with mss() as sct:
+            shot = sct.grab(sct.monitors[1])
+            image = Image.frombytes("RGB", shot.size, shot.rgb)
+            image.thumbnail((max_width, max_width))
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=48, optimize=True)
+            return base64.b64encode(buffer.getvalue()).decode("ascii"), image.width, image.height
+    while True:
+        try:
+            data, width, height = await asyncio.to_thread(capture)
+            await socket.send(json.dumps({"type":"screen_frame","data":data,"width":width,"height":height}))
+            await asyncio.sleep(1 / fps)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
 
 async def main():
     config = load_config()
@@ -140,7 +215,9 @@ async def main():
             async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_size=2_000_000) as socket:
                 print("Connected to CloudSwarm. Press Ctrl+C to stop.")
                 await socket.send(json.dumps({"type": "info", "message": "Windows bridge ready."}))
-                async for raw in socket:
+                stream_task = asyncio.create_task(stream_screen(socket, config))
+                try:
+                    async for raw in socket:
                     try:
                         packet = json.loads(raw)
                         if packet.get("type") != "command":
