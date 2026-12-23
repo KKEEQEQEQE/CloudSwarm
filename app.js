@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const state={agents:[],events:[],settings:JSON.parse(localStorage.getItem("cloudswarm-settings")||"{}"),busy:false,activeAgent:0};
+const state={agents:[],events:[],settings:JSON.parse(localStorage.getItem("cloudswarm-settings")||"{}"),busy:false,activeAgent:0,live:null};
 const roles=[
 {name:"Architect",description:"Breaks the task into a system plan, interfaces, and milestones.",instruction:"Create a complete implementation plan, architecture, interfaces, and milestones."},
 {name:"Researcher",description:"Investigates technical options, APIs, dependencies, and assumptions.",instruction:"Analyze the task and the architect plan. Identify technical options, dependencies, API considerations, and assumptions. Be clear when live web research is unavailable."},
@@ -7,7 +7,8 @@ const roles=[
 {name:"Reviewer",description:"Reviews the work for correctness, security, missing pieces, and test coverage.",instruction:"Independently review the plan and proposed implementation. Find bugs, security risks, missing requirements, and provide a test checklist."}
 ];
 function cfg(){return state.settings;}
-function api(path,options={}){const s=cfg();if(!s.url||!s.token)throw Error("Set the Worker URL and access token in Settings first.");return fetch(s.url.replace(/\/$/,"")+path,{...options,headers:{"content-type":"application/json",authorization:"Bearer "+s.token,...(options.headers||{})}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed: "+r.status);return d;});}
+function base(){return (cfg().url||"http://127.0.0.1:8765").replace(/\/$/,"");}
+function api(path,options={}){return fetch(base()+path,{...options,headers:{"content-type":"application/json",...(options.headers||{})}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||d.error||"Request failed: "+r.status);return d;});}
 function notify(message,error=false){$("settings-message").textContent=message;$("settings-message").style.color=error?"#ff8585":"var(--accent)";}
 function setView(name){document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+name));document.querySelectorAll(".nav").forEach(v=>v.classList.toggle("active",v.dataset.view===name));$("page-title").textContent=name[0].toUpperCase()+name.slice(1);}
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
@@ -29,13 +30,8 @@ function renderAgentWorkspace(){
 }
 function renderEvents(){const html=state.events.length?state.events.slice().reverse().map(e=>'<div class="event '+escapeHtml(e.type||"info")+'"><i class="event-dot"></i><div><strong>'+escapeHtml(e.message||e.type)+'</strong><small>'+new Date(e.time).toLocaleTimeString()+'</small></div></div>').join(""):'<div class="empty">No events yet.</div>';$("activity-preview").innerHTML=html;$("activity-full").innerHTML=html;$("stat-events").textContent=state.events.length;}
 function addEvent(type,message,time){state.events.push({type,message,time:time||new Date().toISOString()});if(state.events.length>100)state.events.shift();renderEvents();}
-function connectLive(){
- const s=cfg();if(!s.url||!s.token)return;
- if(state.live)state.live.close();
- const base=s.url.endsWith("/")?s.url.slice(0,-1):s.url;const socketBase=s.url.startsWith("https://")?"wss://"+base.slice(8):"ws://"+base.slice(7);const url=socketBase+"/api/live?token="+encodeURIComponent(s.token);
- try{state.live=new WebSocket(url);state.live.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==="snapshot"){if(m.events){state.events=m.events;renderEvents();} $("connection-dot").classList.toggle("on",!!m.connected);$("connection-label").textContent=m.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=m.connected?"Online":"Offline";}else if(m.type==="event"&&m.event){addEvent(m.event.type,m.event.message,m.event.time);}else if(m.type==="screen_frame"){const img=$("desktop-screen");img.src="data:image/jpeg;base64,"+m.data;img.classList.add("visible");$("screen-offline").style.display="none";}else if(m.type==="bridge_status"){$("connection-dot").classList.toggle("on",!!m.connected);$("connection-label").textContent=m.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=m.connected?"Online":"Offline";$("desktop-status").textContent=m.connected?"Connected":"Disconnected";}}catch{}};state.live.onclose=()=>{if(cfg().url)setTimeout(connectLive,4000);};}catch(e){console.warn("Live channel unavailable",e);}
-}
-async function refresh(){try{const [status,events]=await Promise.all([api("/api/status"),api("/api/events")]);$("connection-dot").classList.toggle("on",status.connected);$("connection-label").textContent=status.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=status.connected?"Online":"Offline";$("desktop-status").textContent=status.connected?"Connected":"Disconnected";$("bridge-seen").textContent=status.lastSeen?"Last seen "+new Date(status.lastSeen).toLocaleTimeString():"Waiting for connection";$("api-state").textContent="API connected";state.events=events.events||[];renderEvents();}catch(e){$("api-state").textContent="API unavailable";$("connection-dot").classList.remove("on");$("connection-label").textContent="Bridge offline";}}
+function connectLive(){if(state.live)state.live.close();const socketUrl=base().replace(/^http/,"ws")+"/api/live";try{state.live=new WebSocket(socketUrl);state.live.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==="snapshot"){state.events=m.events||[];renderEvents();$("connection-dot").classList.add("on");$("connection-label").textContent="Local controller online";$("stat-bridge").textContent="Online";$("desktop-status").textContent="Connected";}else if(m.type==="event"&&m.event){addEvent(m.event.type,m.event.message,m.event.time);}else if(m.type==="screen_frame"){$("desktop-screen").src="data:image/jpeg;base64,"+m.data;$("desktop-screen").classList.add("visible");$("screen-offline").style.display="none";}}catch{}};state.live.onclose=()=>{ $("connection-dot").classList.remove("on");$("connection-label").textContent="Local controller offline";$("stat-bridge").textContent="Offline";setTimeout(connectLive,5000);};}catch(e){console.warn(e);}}
+async function refresh(){try{await api("/api/status");$("connection-dot").classList.add("on");$("connection-label").textContent="Local controller online";$("stat-bridge").textContent="Online";$("desktop-status").textContent="Connected";$("api-state").textContent="Local API connected";const events=await api("/api/events");state.events=events.events||[];renderEvents();}catch(e){$("api-state").textContent="Start local server";$("connection-dot").classList.remove("on");$("connection-label").textContent="Local controller offline";$("stat-bridge").textContent="Offline";}}
 async function runTask(){
  const task=$("task-input").value.trim();if(!task||state.busy)return;
  state.busy=true;$("run-task").disabled=true;$("run-task").textContent="Agents working…";
@@ -44,7 +40,7 @@ async function runTask(){
  try{
   for(let i=0;i<roles.length;i++){
    const agent=state.agents[i];agent.status="working";state.activeAgent=i;renderAgents();addEvent("info",agent.name+" started.");
-   const context=i===0?"": "\n\nPrevious agent work:\n"+previous;
+   const context=i===0?"":"\n\nPrevious agent work:\n"+previous;
    const prompt=agent.instruction+"\n\nUser request:\n"+task+context+"\n\nBe specific and produce useful work. You are one agent in a collaborative team. Clearly state assumptions. Never claim you performed local desktop actions; request approval for any such action.";
    try{
     const result=await api("/api/chat",{method:"POST",body:JSON.stringify({provider,model:cfg().model||undefined,messages:[{role:"system",content:"You are "+agent.name+" in CloudSwarm, a collaborative multi-agent development team. Your role: "+agent.description},{role:"user",content:prompt}]})});
@@ -56,7 +52,7 @@ async function runTask(){
  }finally{state.busy=false;$("run-task").disabled=false;$("run-task").textContent="Run swarm ↗";}
 }
 $("run-task").onclick=runTask;
-async function desktop(action,args={}){$("desktop-output").textContent="Waiting for Windows bridge…";try{const r=await api("/api/desktop/command",{method:"POST",body:JSON.stringify({action,args})});$("desktop-output").textContent=JSON.stringify(r,null,2);await refresh();}catch(e){$("desktop-output").textContent=e.message;}}
+async function desktop(action,args={}){$("desktop-output").textContent="Waiting for local controller…";try{const r=await api("/api/desktop/command",{method:"POST",body:JSON.stringify({action,args})});$("desktop-output").textContent=JSON.stringify(r,null,2);await refresh();}catch(e){$("desktop-output").textContent=e.message;}}
 $("list-files").onclick=()=>desktop("list_files",{path:$("file-path").value});
 $("open-app").onclick=()=>desktop("open_app",{app:$("app-name").value});
 $("run-command").onclick=()=>desktop("safe_command",{command:$("safe-cmd").value});
@@ -65,7 +61,7 @@ $("inspect-window").onclick=()=>desktop("inspect_window",{title:$("window-title"
 $("click-control").onclick=()=>desktop("click_control",{title:$("window-title").value,control:$("control-name").value});
 $("type-text-button").onclick=()=>desktop("type_text",{text:$("type-text").value});
 $("refresh-events").onclick=refresh;
-function loadSettings(){$("api-url").value=cfg().url||"";$("access-token").value=cfg().token||"";$("default-provider").value=cfg().provider||"auto";$("task-provider").value=cfg().provider||"auto";$("stat-provider").textContent=cfg().provider||"Auto fallback";$("model-name").value=cfg().model||"";}
-$("save-settings").onclick=()=>{state.settings={url:$("api-url").value.trim(),token:$("access-token").value.trim(),provider:$("default-provider").value,model:$("model-name").value.trim()};localStorage.setItem("cloudswarm-settings",JSON.stringify(state.settings));$("stat-provider").textContent=state.settings.provider;$("task-provider").value=state.settings.provider;notify("Settings saved in this browser.");refresh();connectLive();};
+function loadSettings(){$("api-url").value=cfg().url||"http://127.0.0.1:8765";$("default-provider").value=cfg().provider||"auto";$("task-provider").value=cfg().provider||"auto";$("stat-provider").textContent=cfg().provider||"Auto fallback";$("model-name").value=cfg().model||"";}
+$("save-settings").onclick=()=>{state.settings={url:$("api-url").value.trim()||"http://127.0.0.1:8765",provider:$("default-provider").value,model:$("model-name").value.trim()};localStorage.setItem("cloudswarm-settings",JSON.stringify(state.settings));$("stat-provider").textContent=state.settings.provider;$("task-provider").value=state.settings.provider;notify("Local connection settings saved.");refresh();connectLive();};
 $("test-api").onclick=async()=>{try{const r=await api("/api/health");notify("Connected to "+r.app);}catch(e){notify(e.message,true);}};
-loadSettings();renderAgents();renderEvents();refresh();connectLive();setInterval(refresh,5000);
+loadSettings();renderAgents();renderEvents();refresh();connectLive();setInterval(refresh,15000);
