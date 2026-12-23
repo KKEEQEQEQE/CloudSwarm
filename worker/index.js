@@ -72,7 +72,7 @@ export class CloudSwarmHub{
   if(url.pathname==="/events")return json({events:this.events.slice(-60)});
   if(url.pathname==="/command"&&request.method==="POST"){
    if(!this.bridge)return json({error:"Windows bridge is offline."},503);
-   const body=await request.json();const allowed=new Set(["list_files","read_file","write_file","open_app","safe_command","screenshot","mouse","keyboard"]);if(!allowed.has(body.action))return json({error:"Unsupported desktop action."},400);
+   const body=await request.json();const allowed=new Set(["list_files","read_file","write_file","open_app","safe_command","screenshot","mouse","keyboard","inspect_windows","inspect_window","click_control","type_text"]);if(!allowed.has(body.action))return json({error:"Unsupported desktop action."},400);
    const id=crypto.randomUUID();const result=await new Promise(resolve=>{const timer=setTimeout(()=>{this.pending.delete(id);resolve({type:"result",id,ok:false,error:"Desktop action timed out."});},35000);this.pending.set(id,{resolve:value=>{clearTimeout(timer);resolve(value);}});this.bridge.send(JSON.stringify({type:"command",id,action:body.action,args:body.args||{}}));});
    this.log(result.ok?"success":"error",result.message||result.error||body.action+" completed.");return json(result,result.ok?200:400);
   }
