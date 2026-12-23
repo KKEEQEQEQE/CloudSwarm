@@ -21,7 +21,8 @@ PROVIDERS = {
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", "gemini-2.5-flash"),
 }
 app = FastAPI(title="CloudSwarm Local")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+ALLOWED_ORIGINS = ["https://kkeeqeqeqe.github.io", "http://127.0.0.1:5500", "http://localhost:5500"]
+app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["content-type"])
 clients = set()
 events = []
 last_seen = None
@@ -115,6 +116,9 @@ async def desktop_command(body: dict):
 
 @app.websocket("/api/live")
 async def live(websocket: WebSocket):
+    if websocket.headers.get("origin") not in ALLOWED_ORIGINS:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     clients.add(websocket)
     await websocket.send_json({"type": "snapshot", "connected": True, "events": events[-60:]})
