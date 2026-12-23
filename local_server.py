@@ -229,8 +229,6 @@ async def chat(body: dict):
                         allowed = {"list_files", "read_file", "write_file", "safe_command", "open_app", "screenshot", "mouse", "keyboard", "inspect_windows", "inspect_window", "click_control", "type_text"}
                         if action not in allowed:
                             raise RuntimeError("Desktop action '"+str(action)+"' is not allowed. Allowed actions: "+", ".join(sorted(allowed)))
-                        if not isinstance(args, dict):
-                            raise RuntimeError("Arguments for desktop action '"+str(action)+"' must be an object.")
                         log("desktop", f"{name} requested desktop action: {action}")
                         try:
                             executed_tool_actions += 1
