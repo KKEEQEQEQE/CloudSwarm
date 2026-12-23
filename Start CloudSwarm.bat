@@ -13,12 +13,15 @@ if not exist ".venv\\Scripts\\python.exe" (
   )
 )
 
-echo [2/4] Checking dependencies...
-".venv\\Scripts\\python.exe" -m pip install --disable-pip-version-check -q -r bridge\\requirements.txt
-if errorlevel 1 (
-  echo Dependency installation failed.
-  pause
-  exit /b 1
+if not exist ".venv\\.cloudswarm-deps-installed" (
+  echo [2/4] Installing dependencies for the first time...
+  ".venv\\Scripts\\python.exe" -m pip install --disable-pip-version-check -q -r bridge\\requirements.txt
+  if errorlevel 1 (
+    echo Dependency installation failed.
+    pause
+    exit /b 1
+  )
+  echo ready>.venv\\.cloudswarm-deps-installed
 )
 
 if not exist "bridge\\config.json" (
