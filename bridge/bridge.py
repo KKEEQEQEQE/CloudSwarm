@@ -210,6 +210,7 @@ async def main():
     print("CloudSwarm Windows bridge starting.")
     print("Workspace:", config["workspace_path"])
     print("Mouse/keyboard:", "enabled (approval required)" if config.get("allow_mouse_keyboard") else "disabled")
+    print("Screen stream:", "enabled" if config.get("screen_stream_enabled") else "disabled")
     while True:
         try:
             async with websockets.connect(url, ping_interval=20, ping_timeout=20, max_size=2_000_000) as socket:
@@ -218,18 +219,21 @@ async def main():
                 stream_task = asyncio.create_task(stream_screen(socket, config))
                 try:
                     async for raw in socket:
-                    try:
-                        packet = json.loads(raw)
-                        if packet.get("type") != "command":
-                            continue
                         try:
-                            result = await asyncio.to_thread(handle_command, packet.get("action"), packet.get("args", {}), config)
+                            packet = json.loads(raw)
+                            if packet.get("type") != "command":
+                                continue
+                            try:
+                                result = await asyncio.to_thread(handle_command, packet.get("action"), packet.get("args", {}), config)
+                            except Exception as exc:
+                                result = {"ok": False, "error": str(exc), "message": str(exc)}
+                            result.update({"type": "result", "id": packet.get("id")})
+                            await socket.send(json.dumps(result))
                         except Exception as exc:
-                            result = {"ok": False, "error": str(exc), "message": str(exc)}
-                        result.update({"type": "result", "id": packet.get("id")})
-                        await socket.send(json.dumps(result))
-                    except Exception as exc:
-                        print("Message error:", exc)
+                            print("Message error:", exc)
+                finally:
+                    stream_task.cancel()
+                    await asyncio.gather(stream_task, return_exceptions=True)
         except KeyboardInterrupt:
             print("\nBridge stopped.")
             return
