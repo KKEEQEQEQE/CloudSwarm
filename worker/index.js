@@ -1,6 +1,6 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});}
-function bearer(request){return (request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");}
+function bearer(request){const value=request.headers.get("authorization")||"";return value.toLowerCase().startsWith("bearer ")?value.slice(7):value;}
 function cors(request,response){const origin=request.headers.get("Origin")||"*";const headers=new Headers(response.headers);headers.set("access-control-allow-origin",origin);headers.set("vary","Origin");headers.set("access-control-allow-methods","GET,POST,OPTIONS");headers.set("access-control-allow-headers","authorization,content-type");headers.set("access-control-max-age","86400");return new Response(response.body,{status:response.status,statusText:response.statusText,headers});}
 function hub(env){return env.HUB.get(env.HUB.idFromName("primary"));}
 const PROVIDERS={
@@ -49,7 +49,8 @@ export default {
 };
 export class CloudSwarmHub{
  constructor(state){this.state=state;this.bridge=null;this.pending=new Map();this.events=[];this.lastSeen=null;this.sequence=0;this.clients=new Set();}
- log(type,message,details={}){const item={id:++this.sequence,type,message,details,time:new Date().toISOString()};this.events.push(item);if(this.events.length>100)this.events.shift();this.broadcast({type:"event",event:item});return item;}\n broadcast(message){const payload=JSON.stringify(message);for(const socket of this.clients){try{socket.send(payload);}catch{this.clients.delete(socket);}}}
+ log(type,message,details={}){const item={id:++this.sequence,type,message,details,time:new Date().toISOString()};this.events.push(item);if(this.events.length>100)this.events.shift();this.broadcast({type:"event",event:item});return item;}
+ broadcast(message){const payload=JSON.stringify(message);for(const socket of this.clients){try{socket.send(payload);}catch{this.clients.delete(socket);}}}
  async fetch(request){
   const url=new URL(request.url);
   if(url.pathname==="/dashboard"){
