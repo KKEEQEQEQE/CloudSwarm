@@ -63,7 +63,7 @@ export class CloudSwarmHub{
   if(url.pathname==="/connect"){
    if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
    const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();this.bridge=server;this.lastSeen=new Date().toISOString();this.log("success","Windows bridge connected.");this.broadcast({type:"bridge_status",connected:true,lastSeen:this.lastSeen});
-   server.addEventListener("message",event=>{this.lastSeen=new Date().toISOString();let data;try{data=JSON.parse(event.data);}catch{return;}if(data.type==="result"&&this.pending.has(data.id)){const p=this.pending.get(data.id);this.pending.delete(data.id);p.resolve(data);}else this.log(data.type||"info",data.message||"Bridge event",data);});
+   server.addEventListener("message",event=>{this.lastSeen=new Date().toISOString();let data;try{data=JSON.parse(event.data);}catch{return;}if(data.type==="screen_frame"){this.broadcast(data);return;}if(data.type==="result"&&this.pending.has(data.id)){const p=this.pending.get(data.id);this.pending.delete(data.id);p.resolve(data);}else this.log(data.type||"info",data.message||"Bridge event",data);});
    server.addEventListener("close",()=>{if(this.bridge===server)this.bridge=null;this.log("warning","Windows bridge disconnected.");this.broadcast({type:"bridge_status",connected:false,lastSeen:this.lastSeen});});
    server.addEventListener("error",()=>{if(this.bridge===server)this.bridge=null;});
    return new Response(null,{status:101,webSocket:client});
