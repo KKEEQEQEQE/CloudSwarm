@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.venv/
+__pycache__/
+*.pyc
+bridge/config.json
+.env
+.DS_Store
