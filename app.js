@@ -7,7 +7,7 @@ const roles=[
 {name:"Reviewer",description:"Reviews the work for correctness, security, missing pieces, and test coverage.",instruction:"Independently review the plan and proposed implementation. Find bugs, security risks, missing requirements, and provide a test checklist."}
 ];
 function cfg(){return state.settings;}
-function base(){return (cfg().url||"http://127.0.0.1:8765").replace(/\/$/,"");}
+function base(){const value=cfg().url||"";const local=/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(value)?value:"http://127.0.0.1:8765";return local.replace(/\/$/,"");}
 function api(path,options={}){return fetch(base()+path,{...options,headers:{"content-type":"application/json",...(options.headers||{})}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||d.error||"Request failed: "+r.status);return d;});}
 function notify(message,error=false){$("settings-message").textContent=message;$("settings-message").style.color=error?"#ff8585":"var(--accent)";}
 function setView(name){document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+name));document.querySelectorAll(".nav").forEach(v=>v.classList.toggle("active",v.dataset.view===name));$("page-title").textContent=name[0].toUpperCase()+name.slice(1);}
