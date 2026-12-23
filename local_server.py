@@ -72,6 +72,69 @@ async def status():
 async def get_events():
     return {"events": events[-60:]}
 
+
+PROJECTS_FILE = None
+
+def read_projects():
+    path = config["workspace_path"] / ".cloudswarm" / "projects.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("[]", encoding="utf-8")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+def write_projects(projects):
+    path = config["workspace_path"] / ".cloudswarm" / "projects.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(projects, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(path)
+
+@app.get("/api/projects")
+async def get_projects():
+    return {"projects": read_projects()}
+
+@app.post("/api/projects")
+async def create_project(body: dict):
+    name = str(body.get("name", "")).strip()
+    if not name or len(name) > 80:
+        raise HTTPException(400, "Project name must be 1–80 characters.")
+    import re
+    folder = re.sub(r"[^A-Za-z0-9 _-]", "", name).strip().replace(" ", "_")[:60] or "Project"
+    projects = read_projects()
+    project_id = __import__("uuid").uuid4().hex
+    base_folder = config["workspace_path"] / folder
+    candidate = base_folder
+    suffix = 2
+    while candidate.exists():
+        candidate = config["workspace_path"] / f"{folder}_{suffix}"
+        suffix += 1
+    candidate.mkdir(parents=True, exist_ok=False)
+    project = {"id": project_id, "name": name, "folder": str(candidate.relative_to(config["workspace_path"])), "created_at": time.time(), "updated_at": time.time(), "history": []}
+    projects.insert(0, project)
+    write_projects(projects)
+    log("success", f"Created project workspace: {name}")
+    return {"project": project}
+
+@app.post("/api/projects/{project_id}/history")
+async def save_project_history(project_id: str, body: dict):
+    projects = read_projects()
+    project = next((p for p in projects if p.get("id") == project_id), None)
+    if not project:
+        raise HTTPException(404, "Project not found.")
+    item = body.get("item")
+    if not isinstance(item, dict):
+        raise HTTPException(400, "History item is required.")
+    item = {k: item.get(k) for k in ("id", "task", "mode", "agent", "status", "started_at", "finished_at", "outputs", "error") if k in item}
+    project.setdefault("history", []).append(item)
+    project["history"] = project["history"][-100:]
+    project["updated_at"] = time.time()
+    write_projects(projects)
+    return {"ok": True, "project": project}
+
 DESKTOP_TOOL = {
     "type": "function",
     "function": {
