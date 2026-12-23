@@ -28,7 +28,13 @@ function renderAgentWorkspace(){
  document.querySelectorAll("[data-agent-tab]").forEach(el=>el.onclick=()=>{state.activeAgent=Number(el.dataset.agentTab);renderAgents();});
 }
 function renderEvents(){const html=state.events.length?state.events.slice().reverse().map(e=>'<div class="event '+escapeHtml(e.type||"info")+'"><i class="event-dot"></i><div><strong>'+escapeHtml(e.message||e.type)+'</strong><small>'+new Date(e.time).toLocaleTimeString()+'</small></div></div>').join(""):'<div class="empty">No events yet.</div>';$("activity-preview").innerHTML=html;$("activity-full").innerHTML=html;$("stat-events").textContent=state.events.length;}
-function addEvent(type,message){state.events.push({type,message,time:new Date().toISOString()});if(state.events.length>100)state.events.shift();renderEvents();}
+function addEvent(type,message,time){state.events.push({type,message,time:time||new Date().toISOString()});if(state.events.length>100)state.events.shift();renderEvents();}
+function connectLive(){
+ const s=cfg();if(!s.url||!s.token)return;
+ if(state.live)state.live.close();
+ const url=s.url.replace(/^http/,"ws").replace(/\\/$/,"")+"/api/live?token="+encodeURIComponent(s.token);
+ try{state.live=new WebSocket(url);state.live.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.type==="snapshot"){if(m.events){state.events=m.events;renderEvents();} $("connection-dot").classList.toggle("on",!!m.connected);$("connection-label").textContent=m.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=m.connected?"Online":"Offline";}else if(m.type==="event"&&m.event){addEvent(m.event.type,m.event.message,m.event.time);}else if(m.type==="bridge_status"){$("connection-dot").classList.toggle("on",!!m.connected);$("connection-label").textContent=m.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=m.connected?"Online":"Offline";$("desktop-status").textContent=m.connected?"Connected":"Disconnected";}}catch{}};state.live.onclose=()=>{if(cfg().url)setTimeout(connectLive,4000);};}catch(e){console.warn("Live channel unavailable",e);}
+}
 async function refresh(){try{const [status,events]=await Promise.all([api("/api/status"),api("/api/events")]);$("connection-dot").classList.toggle("on",status.connected);$("connection-label").textContent=status.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=status.connected?"Online":"Offline";$("desktop-status").textContent=status.connected?"Connected":"Disconnected";$("bridge-seen").textContent=status.lastSeen?"Last seen "+new Date(status.lastSeen).toLocaleTimeString():"Waiting for connection";$("api-state").textContent="API connected";state.events=events.events||[];renderEvents();}catch(e){$("api-state").textContent="API unavailable";$("connection-dot").classList.remove("on");$("connection-label").textContent="Bridge offline";}}
 async function runTask(){
  const task=$("task-input").value.trim();if(!task||state.busy)return;
@@ -56,6 +62,6 @@ $("open-app").onclick=()=>desktop("open_app",{app:$("app-name").value});
 $("run-command").onclick=()=>desktop("safe_command",{command:$("safe-cmd").value});
 $("refresh-events").onclick=refresh;
 function loadSettings(){$("api-url").value=cfg().url||"";$("access-token").value=cfg().token||"";$("default-provider").value=cfg().provider||"auto";$("task-provider").value=cfg().provider||"auto";$("stat-provider").textContent=cfg().provider||"Auto fallback";$("model-name").value=cfg().model||"";}
-$("save-settings").onclick=()=>{state.settings={url:$("api-url").value.trim(),token:$("access-token").value.trim(),provider:$("default-provider").value,model:$("model-name").value.trim()};localStorage.setItem("cloudswarm-settings",JSON.stringify(state.settings));$("stat-provider").textContent=state.settings.provider;$("task-provider").value=state.settings.provider;notify("Settings saved in this browser.");refresh();};
+$("save-settings").onclick=()=>{state.settings={url:$("api-url").value.trim(),token:$("access-token").value.trim(),provider:$("default-provider").value,model:$("model-name").value.trim()};localStorage.setItem("cloudswarm-settings",JSON.stringify(state.settings));$("stat-provider").textContent=state.settings.provider;$("task-provider").value=state.settings.provider;notify("Settings saved in this browser.");refresh();connectLive();};
 $("test-api").onclick=async()=>{try{const r=await api("/api/health");notify("Connected to "+r.app);}catch(e){notify(e.message,true);}};
-loadSettings();renderAgents();renderEvents();refresh();setInterval(refresh,5000);
+loadSettings();renderAgents();renderEvents();refresh();connectLive();setInterval(refresh,5000);
