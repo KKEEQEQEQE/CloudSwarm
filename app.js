@@ -94,4 +94,4 @@ $("refresh-events").onclick=refresh;
 function loadSettings(){$("api-url").value=base();$("default-provider").value=cfg().provider||"auto";$("task-provider").value=cfg().provider||"auto";$("stat-provider").textContent=cfg().provider||"Auto fallback";$("model-name").value=cfg().model||"";}
 $("save-settings").onclick=()=>{state.settings={url:$("api-url").value.trim()||"http://127.0.0.1:8765",provider:$("default-provider").value,model:$("model-name").value.trim()};localStorage.setItem("cloudswarm-settings",JSON.stringify(state.settings));$("stat-provider").textContent=state.settings.provider;$("task-provider").value=state.settings.provider;notify("Local connection settings saved.");refresh();connectLive();};
 $("test-api").onclick=async()=>{try{const r=await api("/api/health");notify("Connected to "+r.app);}catch(e){notify(e.message,true);}};
-loadSettings();renderAgents();renderEvents();refresh();connectLive();setInterval(refresh,15000);
+loadSettings();renderAgents();renderEvents();refresh();connectLive();loadProjects();setInterval(refresh,15000);
