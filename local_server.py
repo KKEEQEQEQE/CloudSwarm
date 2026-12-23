@@ -203,8 +203,8 @@ async def chat(body: dict):
                         return {"text": answer, "provider": name, "model": model, "tool_calls": total_tool_calls}
                     if not enable_tools:
                         raise RuntimeError("Provider requested desktop tools when tools were disabled.")
-                    if turn >= 4:
-                        raise RuntimeError("Desktop tool-call limit reached after 5 model turns.")
+                    if turn >= 8:
+                        raise RuntimeError("Desktop tool-call limit reached after 9 model turns.")
                     conversation.append(message)
                     payload["tool_choice"] = "auto"
                     for call in tool_calls:
