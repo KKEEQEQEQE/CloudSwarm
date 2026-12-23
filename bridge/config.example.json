@@ -3,5 +3,8 @@
   "access_token": "PASTE_THE_SAME_WORKER_ACCESS_TOKEN_HERE",
   "workspace": "C:\\CloudSwarmWorkspace",
   "approval_required": true,
-  "allow_mouse_keyboard": false
+  "allow_mouse_keyboard": false,
+  "screen_stream_enabled": false,
+  "screen_fps": 1,
+  "screen_width": 1000
 }
