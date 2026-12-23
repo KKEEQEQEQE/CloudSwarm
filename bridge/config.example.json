@@ -1,0 +1,7 @@
+{
+  "worker_url": "https://your-worker.workers.dev",
+  "access_token": "PASTE_THE_SAME_WORKER_ACCESS_TOKEN_HERE",
+  "workspace": "C:\\CloudSwarmWorkspace",
+  "approval_required": true,
+  "allow_mouse_keyboard": false
+}
