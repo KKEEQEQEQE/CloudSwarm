@@ -98,6 +98,7 @@ async def chat(body: dict):
     order = list(PROVIDERS) if requested == "auto" else [requested]
     errors = []
     enable_tools = bool(body.get("enable_desktop_tools", False))
+    require_tool = bool(body.get("require_desktop_tool", False))
     async with httpx.AsyncClient(timeout=120) as client:
         for name in order:
             if name not in PROVIDERS:
@@ -113,7 +114,9 @@ async def chat(body: dict):
             payload = {"model": model, "messages": conversation, "temperature": 0.35, "max_tokens": 1800, "stream": False}
             if enable_tools:
                 payload["tools"] = [DESKTOP_TOOL]
-                payload["tool_choice"] = "auto"
+                payload["tool_choice"] = "required" if require_tool else "auto"
+            executed_tool_actions = 0
+            total_tool_calls = 0
             try:
                 for turn in range(9):
                     response = await client.post(endpoint, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, json=payload)
@@ -132,13 +135,14 @@ async def chat(body: dict):
                     if not tool_calls:
                         answer = message.get("content") or "Provider returned no text."
                         log("success", f"AI request completed using {name}.")
-                        return {"text": answer, "provider": name, "model": model, "tool_calls": turn}
+                        return {"text": answer, "provider": name, "model": model, "tool_calls": total_tool_calls}
                     if not enable_tools:
                         raise RuntimeError("Provider requested desktop tools when tools were disabled.")
                     if turn >= 8:
                         raise RuntimeError("Desktop tool-call limit reached for this agent turn.")
                     conversation.append(message)
                     for call in tool_calls:
+                        total_tool_calls += 1
                         function = call.get("function") or {}
                         if function.get("name") != "desktop_command":
                             raise RuntimeError("Provider requested an unknown tool.")
@@ -153,6 +157,7 @@ async def chat(body: dict):
                             raise RuntimeError("Desktop action or arguments were not allowed.")
                         log("desktop", f"{name} requested desktop action: {action}")
                         try:
+                            executed_tool_actions += 1
                             result = await asyncio.to_thread(handle_command, action, args, config)
                         except Exception as exc:
                             result = {"ok": False, "error": str(exc)}
@@ -161,6 +166,8 @@ async def chat(body: dict):
                     payload["messages"] = conversation
                 raise RuntimeError("Agent did not return a final response.")
             except Exception as exc:
+                if executed_tool_actions:
+                    raise HTTPException(502, f"{name}: {exc}")
                 errors.append(f"{name}: {exc}")
     raise HTTPException(502, "No AI provider succeeded. " + " | ".join(errors))
 
