@@ -1,0 +1,14 @@
+name = "cloudswarm-api"
+main = "worker/index.js"
+compatibility_date = "2026-12-23"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "CloudSwarmHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CloudSwarmHub"]
+
+[vars]
+APP_NAME = "CloudSwarm"
