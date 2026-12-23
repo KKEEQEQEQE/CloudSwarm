@@ -78,6 +78,7 @@ export default {
     } else {
       response = json({ error: "Not found" }, 404);
     }
+    if (response.status === 101) return response;
     return cors(request, response);
   }
 };
