@@ -48,7 +48,8 @@ export default {
     if (request.method === "OPTIONS") return cors(request, new Response(null, { status: 204 }));
     const url = new URL(request.url);
     if (url.pathname === "/api/health") return cors(request, json({ ok: true, app: "CloudSwarm API", time: new Date().toISOString() }));
-    if (!env.CLOUDSWARM_ACCESS_TOKEN || bearer(request) !== env.CLOUDSWARM_ACCESS_TOKEN) {
+    const suppliedToken = url.pathname === "/connect" ? (url.searchParams.get("token") || "") : bearer(request);
+    if (!env.CLOUDSWARM_ACCESS_TOKEN || suppliedToken !== env.CLOUDSWARM_ACCESS_TOKEN) {
       return cors(request, json({ error: "Unauthorized. Set the dashboard access token in Settings." }, 401));
     }
 
