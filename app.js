@@ -39,22 +39,45 @@ async function refresh() {
     $("api-state").textContent = "API connected"; state.events = events.events || []; renderEvents();
   } catch (e) { $("api-state").textContent = "API unavailable"; $("connection-dot").classList.remove("on"); $("connection-label").textContent = "Bridge offline"; }
 }
+async function runAgent(agent, provider, task, context) {
+  agent.status = "working"; renderAgents();
+  const rolePrompts = {
+    Architect: "You are the system architect. Create the implementation plan, components, interfaces, and dependencies.",
+    Builder: "You are the implementation agent. Turn the architect's plan into concrete files, code, and ordered implementation steps. Be specific.",
+    Researcher: "You are the research agent. Identify assumptions, relevant APIs, compatibility concerns, and technical facts that need verification. Clearly flag anything you cannot verify.",
+    Reviewer: "You are the independent reviewer. Critique the plan and builder output, find missing cases and risks, and provide a test checklist."
+  };
+  const result = await api("/api/chat", { method: "POST", body: JSON.stringify({ provider, model: settings().model || undefined, messages: [
+    { role: "system", content: "You are one specialist in a multi-agent software swarm. Do not claim to have run tools or changed the user's PC. Be precise and actionable. " + rolePrompts[agent.name] },
+    { role: "user", content: "Task:\\n" + task + (context ? "\\n\\nShared team context:\\n" + context : "") }
+  ] }) });
+  agent.status = "complete"; agent.output = result.text; renderAgents();
+  state.events.unshift({ type: "success", message: agent.name + " finished its assignment.", time: new Date().toISOString() });
+  renderEvents();
+  return result.text;
+}
 async function runTask() {
   const task = $("task-input").value.trim(); if (!task || state.busy) return;
-  state.busy = true; $("run-task").disabled = true; $("run-task").textContent = "Planning...";
-  state.agents = roles.map(([name, description]) => ({ name, description, status: "planning", output: "" })); renderAgents();
+  state.busy = true; $("run-task").disabled = true; $("run-task").textContent = "Running agents...";
+  state.agents = roles.map(([name, description]) => ({ name, description, status: "queued", output: "" })); renderAgents();
   const provider = $("task-provider").value || settings().provider || "openrouter";
-  const messages = [{ role: "system", content: "You are the lead orchestrator for CloudSwarm. Produce a practical, safe implementation plan. Split work across Architect, Builder, Researcher, and Reviewer. Do not claim to have executed desktop actions. Be explicit about dependencies and verification." }, { role: "user", content: task }];
   try {
-    const result = await api("/api/chat", { method: "POST", body: JSON.stringify({ provider, model: settings().model || undefined, messages }) });
-    state.agents[0].status = "complete"; state.agents[0].output = result.text;
-    state.agents[1].status = "ready"; state.agents[1].output = "Ready to implement the plan. Desktop operations can be requested from the Desktop tab.";
-    state.agents[2].status = "ready"; state.agents[2].output = "Research is delegated based on the plan; connect a provider with web tools for live research.";
-    state.agents[3].status = "ready"; state.agents[3].output = "Review checklist: verify assumptions, test changes, and inspect the final result.";
-    state.events.unshift({ type: "success", message: "Task plan created using " + result.provider + " / " + result.model, time: new Date().toISOString() });
+    const plan = await runAgent(state.agents[0], provider, task, "");
+    await Promise.all([
+      runAgent(state.agents[1], provider, task, "Architect's plan:\\n" + plan),
+      runAgent(state.agents[2], provider, task, "Architect's plan:\\n" + plan),
+    ]);
+    const builderOutput = state.agents[1].output;
+    await runAgent(state.agents[3], provider, task, "Architect's plan:\\n" + plan + "\\n\\nBuilder's proposal:\\n" + builderOutput + "\\n\\nResearch notes:\\n" + state.agents[2].output);
+    state.events.unshift({ type: "success", message: "All four agents completed their assignments using " + provider + ".", time: new Date().toISOString() });
     renderAgents(); renderEvents(); setView("agents");
-  } catch (e) { state.agents = []; renderAgents(); alert(e.message); }
-  finally { state.busy = false; $("run-task").disabled = false; $("run-task").textContent = "Run swarm ↗"; }
+  } catch (e) {
+    const active = state.agents.find(a => a.status === "working");
+    if (active) { active.status = "error"; active.output = e.message; }
+    renderAgents(); alert(e.message);
+  } finally {
+    state.busy = false; $("run-task").disabled = false; $("run-task").textContent = "Run swarm ↗";
+  }
 }
 $("run-task").onclick = runTask;
 async function desktop(action, args = {}) {
