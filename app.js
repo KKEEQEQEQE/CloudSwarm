@@ -1,101 +1,61 @@
-const $ = id => document.getElementById(id);
-const state = { agents: [], events: [], settings: JSON.parse(localStorage.getItem("cloudswarm-settings") || "{}"), busy: false };
-const roles = [
-  ["Architect", "Breaks the task into a plan, interfaces, and milestones."],
-  ["Builder", "Produces the implementation and concrete deliverables."],
-  ["Researcher", "Checks assumptions, APIs, and technical options."],
-  ["Reviewer", "Reviews output for correctness, gaps, and risks."]
+const $=id=>document.getElementById(id);
+const state={agents:[],events:[],settings:JSON.parse(localStorage.getItem("cloudswarm-settings")||"{}"),busy:false,activeAgent:0};
+const roles=[
+{name:"Architect",description:"Breaks the task into a system plan, interfaces, and milestones.",instruction:"Create a complete implementation plan, architecture, interfaces, and milestones."},
+{name:"Researcher",description:"Investigates technical options, APIs, dependencies, and assumptions.",instruction:"Analyze the task and the architect plan. Identify technical options, dependencies, API considerations, and assumptions. Be clear when live web research is unavailable."},
+{name:"Builder",description:"Turns the plan into concrete code, files, and implementation steps.",instruction:"Produce the concrete implementation: code where useful, file structure, configuration, and exact steps. Do not claim to have changed the user's computer."},
+{name:"Reviewer",description:"Reviews the work for correctness, security, missing pieces, and test coverage.",instruction:"Independently review the plan and proposed implementation. Find bugs, security risks, missing requirements, and provide a test checklist."}
 ];
-function settings() { return state.settings; }
-function api(path, options = {}) {
-  const s = settings();
-  if (!s.url || !s.token) throw new Error("Set the Worker URL and access token in Settings first.");
-  return fetch(s.url.replace(/\/$/, "") + path, { ...options, headers: { "content-type": "application/json", authorization: "Bearer " + s.token, ...(options.headers || {}) } }).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Request failed: " + r.status); return d; });
+function cfg(){return state.settings;}
+function api(path,options={}){const s=cfg();if(!s.url||!s.token)throw Error("Set the Worker URL and access token in Settings first.");return fetch(s.url.replace(/\/$/,"")+path,{...options,headers:{"content-type":"application/json",authorization:"Bearer "+s.token,...(options.headers||{})}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed: "+r.status);return d;});}
+function notify(message,error=false){$("settings-message").textContent=message;$("settings-message").style.color=error?"#ff8585":"var(--accent)";}
+function setView(name){document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id==="view-"+name));document.querySelectorAll(".nav").forEach(v=>v.classList.toggle("active",v.dataset.view===name));$("page-title").textContent=name[0].toUpperCase()+name.slice(1);}
+document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+document.querySelectorAll("[data-goto]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.goto)));
+$("new-task").onclick=()=>{setView("overview");$("task-input").focus();};
+function escapeHtml(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function renderAgents(){
+ const cards=state.agents.length?state.agents.map((a,i)=>'<article class="agent-card '+(i===state.activeAgent?'selected':'')+'" data-agent-index="'+i+'"><span class="agent-tag">'+escapeHtml(a.status.toUpperCase())+'</span><h4>'+escapeHtml(a.name)+'</h4><p>'+escapeHtml(a.description)+'</p><small class="agent-model">'+escapeHtml(a.model||"Waiting for model")+'</small></article>').join(""):'<div class="empty">Your agents will appear here when you start a task.</div>';
+ $("agent-cards").innerHTML=cards;$("agents-full").innerHTML=cards;$("stat-agents").textContent=state.agents.filter(a=>a.status==="complete").length+"/"+state.agents.length;
+ document.querySelectorAll("[data-agent-index]").forEach(el=>el.onclick=()=>{state.activeAgent=Number(el.dataset.agentIndex);renderAgents();renderAgentWorkspace();});
+ renderAgentWorkspace();
 }
-function notify(message, error = false) { $("settings-message").textContent = message; $("settings-message").style.color = error ? "#ff8585" : "var(--accent)"; }
-function setView(name) {
-  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
-  document.querySelectorAll(".nav").forEach(v => v.classList.toggle("active", v.dataset.view === name));
-  $("page-title").textContent = name[0].toUpperCase() + name.slice(1);
+function renderAgentWorkspace(){
+ const tabs=state.agents.map((a,i)=>'<button class="agent-tab '+(i===state.activeAgent?'active':'')+'" data-agent-tab="'+i+'">'+escapeHtml(a.name)+'</button>').join("");
+ const a=state.agents[state.activeAgent];
+ $("agent-tabs").innerHTML=tabs||"";
+ $("agent-workspace").innerHTML=a?'<div class="workspace-head"><div><span class="eyebrow">AGENT WORKSPACE</span><h3>'+escapeHtml(a.name)+'</h3><p>'+escapeHtml(a.description)+'</p></div><span class="agent-tag">'+escapeHtml(a.status.toUpperCase())+'</span></div><div class="workspace-output">'+(a.output?'<pre>'+escapeHtml(a.output)+'</pre>':'<div class="empty">Agent is waiting for its turn.</div>')+'</div>':'<div class="empty">Start a task to create individual agent workspaces.</div>';
+ document.querySelectorAll("[data-agent-tab]").forEach(el=>el.onclick=()=>{state.activeAgent=Number(el.dataset.agentTab);renderAgents();});
 }
-document.querySelectorAll(".nav").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
-document.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", () => setView(b.dataset.goto)));
-$("new-task").onclick = () => { setView("overview"); $("task-input").focus(); };
-function renderAgents() {
-  const html = state.agents.length ? state.agents.map(a => `<article class="agent-card"><span class="agent-tag">${a.status.toUpperCase()}</span><h4>${escapeHtml(a.name)}</h4><p>${escapeHtml(a.description)}</p><pre>${escapeHtml(a.output || "Waiting for assignment...")}</pre></article>`).join("") : '<div class="empty">Your agents will appear here when you start a task.</div>';
-  $("agent-cards").innerHTML = html; $("agents-full").innerHTML = html; $("stat-agents").textContent = state.agents.length;
-}
-function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]); }
-function renderEvents() {
-  const html = state.events.length ? state.events.slice().reverse().map(e => `<div class="event ${escapeHtml(e.type || "info")}"><i class="event-dot"></i><div><strong>${escapeHtml(e.message || e.type)}</strong><small>${new Date(e.time).toLocaleTimeString()}</small></div></div>`).join("") : '<div class="empty">No events yet.</div>';
-  $("activity-preview").innerHTML = html; $("activity-full").innerHTML = html; $("stat-events").textContent = state.events.length;
-}
-async function refresh() {
-  try {
-    const [status, events] = await Promise.all([api("/api/status"), api("/api/events")]);
-    $("connection-dot").classList.toggle("on", status.connected); $("connection-label").textContent = status.connected ? "Bridge connected" : "Bridge offline";
-    $("stat-bridge").textContent = status.connected ? "Online" : "Offline"; $("desktop-status").textContent = status.connected ? "Connected" : "Disconnected";
-    $("bridge-seen").textContent = status.lastSeen ? "Last seen " + new Date(status.lastSeen).toLocaleTimeString() : "Waiting for connection";
-    $("api-state").textContent = "API connected"; state.events = events.events || []; renderEvents();
-  } catch (e) { $("api-state").textContent = "API unavailable"; $("connection-dot").classList.remove("on"); $("connection-label").textContent = "Bridge offline"; }
-}
-async function runAgent(agent, provider, task, context) {
-  agent.status = "working"; renderAgents();
-  const rolePrompts = {
-    Architect: "You are the system architect. Create the implementation plan, components, interfaces, and dependencies.",
-    Builder: "You are the implementation agent. Turn the architect's plan into concrete files, code, and ordered implementation steps. Be specific.",
-    Researcher: "You are the research agent. Identify assumptions, relevant APIs, compatibility concerns, and technical facts that need verification. Clearly flag anything you cannot verify.",
-    Reviewer: "You are the independent reviewer. Critique the plan and builder output, find missing cases and risks, and provide a test checklist."
-  };
-  const result = await api("/api/chat", { method: "POST", body: JSON.stringify({ provider, model: settings().model || undefined, messages: [
-    { role: "system", content: "You are one specialist in a multi-agent software swarm. Do not claim to have run tools or changed the user's PC. Be precise and actionable. " + rolePrompts[agent.name] },
-    { role: "user", content: "Task:\\n" + task + (context ? "\\n\\nShared team context:\\n" + context : "") }
-  ] }) });
-  agent.status = "complete"; agent.output = result.text; renderAgents();
-  state.events.unshift({ type: "success", message: agent.name + " finished its assignment.", time: new Date().toISOString() });
-  renderEvents();
-  return result.text;
-}
-async function runTask() {
-  const task = $("task-input").value.trim(); if (!task || state.busy) return;
-  state.busy = true; $("run-task").disabled = true; $("run-task").textContent = "Running agents...";
-  state.agents = roles.map(([name, description]) => ({ name, description, status: "queued", output: "" })); renderAgents();
-  const provider = $("task-provider").value || settings().provider || "openrouter";
-  try {
-    const plan = await runAgent(state.agents[0], provider, task, "");
-    await Promise.all([
-      runAgent(state.agents[1], provider, task, "Architect's plan:\\n" + plan),
-      runAgent(state.agents[2], provider, task, "Architect's plan:\\n" + plan),
-    ]);
-    const builderOutput = state.agents[1].output;
-    await runAgent(state.agents[3], provider, task, "Architect's plan:\\n" + plan + "\\n\\nBuilder's proposal:\\n" + builderOutput + "\\n\\nResearch notes:\\n" + state.agents[2].output);
-    state.events.unshift({ type: "success", message: "All four agents completed their assignments using " + provider + ".", time: new Date().toISOString() });
-    renderAgents(); renderEvents(); setView("agents");
-  } catch (e) {
-    const active = state.agents.find(a => a.status === "working");
-    if (active) { active.status = "error"; active.output = e.message; }
-    renderAgents(); alert(e.message);
-  } finally {
-    state.busy = false; $("run-task").disabled = false; $("run-task").textContent = "Run swarm ↗";
+function renderEvents(){const html=state.events.length?state.events.slice().reverse().map(e=>'<div class="event '+escapeHtml(e.type||"info")+'"><i class="event-dot"></i><div><strong>'+escapeHtml(e.message||e.type)+'</strong><small>'+new Date(e.time).toLocaleTimeString()+'</small></div></div>').join(""):'<div class="empty">No events yet.</div>';$("activity-preview").innerHTML=html;$("activity-full").innerHTML=html;$("stat-events").textContent=state.events.length;}
+function addEvent(type,message){state.events.push({type,message,time:new Date().toISOString()});if(state.events.length>100)state.events.shift();renderEvents();}
+async function refresh(){try{const [status,events]=await Promise.all([api("/api/status"),api("/api/events")]);$("connection-dot").classList.toggle("on",status.connected);$("connection-label").textContent=status.connected?"Bridge connected":"Bridge offline";$("stat-bridge").textContent=status.connected?"Online":"Offline";$("desktop-status").textContent=status.connected?"Connected":"Disconnected";$("bridge-seen").textContent=status.lastSeen?"Last seen "+new Date(status.lastSeen).toLocaleTimeString():"Waiting for connection";$("api-state").textContent="API connected";state.events=events.events||[];renderEvents();}catch(e){$("api-state").textContent="API unavailable";$("connection-dot").classList.remove("on");$("connection-label").textContent="Bridge offline";}}
+async function runTask(){
+ const task=$("task-input").value.trim();if(!task||state.busy)return;
+ state.busy=true;$("run-task").disabled=true;$("run-task").textContent="Agents working…";
+ state.agents=roles.map(r=>({...r,status:"queued",output:""}));state.activeAgent=0;renderAgents();setView("agents");
+ const provider=$("task-provider").value||cfg().provider||"auto";let previous="";
+ try{
+  for(let i=0;i<roles.length;i++){
+   const agent=state.agents[i];agent.status="working";state.activeAgent=i;renderAgents();addEvent("info",agent.name+" started.");
+   const context=i===0?"": "\n\nPrevious agent work:\n"+previous;
+   const prompt=agent.instruction+"\n\nUser request:\n"+task+context+"\n\nBe specific and produce useful work. You are one agent in a collaborative team. Clearly state assumptions. Never claim you performed local desktop actions; request approval for any such action.";
+   try{
+    const result=await api("/api/chat",{method:"POST",body:JSON.stringify({provider,model:cfg().model||undefined,messages:[{role:"system",content:"You are "+agent.name+" in CloudSwarm, a collaborative multi-agent development team. Your role: "+agent.description},{role:"user",content:prompt}]})});
+    agent.output=result.text;agent.model=result.provider+" / "+result.model;agent.status="complete";previous+="\n\n### "+agent.name+"\n"+result.text;addEvent("success",agent.name+" completed using "+result.provider+".");
+   }catch(e){agent.status="error";agent.output=e.message;previous+="\n\n### "+agent.name+" failed\n"+e.message;addEvent("error",agent.name+" failed: "+e.message);}
+   renderAgents();
   }
+  $("task-input").value="";addEvent("success","Swarm finished all agent turns.");setView("agents");
+ }finally{state.busy=false;$("run-task").disabled=false;$("run-task").textContent="Run swarm ↗";}
 }
-$("run-task").onclick = runTask;
-async function desktop(action, args = {}) {
-  $("desktop-output").textContent = "Waiting for Windows bridge...";
-  try { const r = await api("/api/desktop/command", { method: "POST", body: JSON.stringify({ action, args }) }); $("desktop-output").textContent = JSON.stringify(r, null, 2); await refresh(); }
-  catch (e) { $("desktop-output").textContent = e.message; }
-}
-$("list-files").onclick = () => desktop("list_files", { path: $("file-path").value });
-$("open-app").onclick = () => desktop("open_app", { app: $("app-name").value });
-$("run-command").onclick = () => desktop("safe_command", { command: $("safe-cmd").value });
-$("refresh-events").onclick = refresh;
-function loadSettings() {
-  $("api-url").value = settings().url || ""; $("access-token").value = settings().token || "";
-  $("default-provider").value = settings().provider || "openrouter"; $("task-provider").value = settings().provider || "openrouter"; $("stat-provider").textContent = settings().provider || "OpenRouter"; $("model-name").value = settings().model || "";
-}
-$("save-settings").onclick = () => {
-  state.settings = { url: $("api-url").value.trim(), token: $("access-token").value.trim(), provider: $("default-provider").value, model: $("model-name").value.trim() };
-  localStorage.setItem("cloudswarm-settings", JSON.stringify(state.settings)); $("stat-provider").textContent = state.settings.provider; $("task-provider").value = state.settings.provider; notify("Settings saved in this browser."); refresh();
-};
-$("test-api").onclick = async () => { try { const r = await api("/api/health"); notify("Connected to " + r.app); } catch (e) { notify(e.message, true); } };
-loadSettings(); renderAgents(); renderEvents(); refresh(); setInterval(refresh, 5000);
+$("run-task").onclick=runTask;
+async function desktop(action,args={}){$("desktop-output").textContent="Waiting for Windows bridge…";try{const r=await api("/api/desktop/command",{method:"POST",body:JSON.stringify({action,args})});$("desktop-output").textContent=JSON.stringify(r,null,2);await refresh();}catch(e){$("desktop-output").textContent=e.message;}}
+$("list-files").onclick=()=>desktop("list_files",{path:$("file-path").value});
+$("open-app").onclick=()=>desktop("open_app",{app:$("app-name").value});
+$("run-command").onclick=()=>desktop("safe_command",{command:$("safe-cmd").value});
+$("refresh-events").onclick=refresh;
+function loadSettings(){$("api-url").value=cfg().url||"";$("access-token").value=cfg().token||"";$("default-provider").value=cfg().provider||"auto";$("task-provider").value=cfg().provider||"auto";$("stat-provider").textContent=cfg().provider||"Auto fallback";$("model-name").value=cfg().model||"";}
+$("save-settings").onclick=()=>{state.settings={url:$("api-url").value.trim(),token:$("access-token").value.trim(),provider:$("default-provider").value,model:$("model-name").value.trim()};localStorage.setItem("cloudswarm-settings",JSON.stringify(state.settings));$("stat-provider").textContent=state.settings.provider;$("task-provider").value=state.settings.provider;notify("Settings saved in this browser.");refresh();};
+$("test-api").onclick=async()=>{try{const r=await api("/api/health");notify("Connected to "+r.app);}catch(e){notify(e.message,true);}};
+loadSettings();renderAgents();renderEvents();refresh();setInterval(refresh,5000);
