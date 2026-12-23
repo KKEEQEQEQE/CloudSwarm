@@ -216,11 +216,17 @@ async def chat(body: dict):
                             arguments = json.loads(function.get("arguments") or "{}")
                         except json.JSONDecodeError as exc:
                             raise RuntimeError("Provider returned invalid desktop tool arguments.") from exc
-                        action = arguments.get("action")
-                        args = arguments.get("args") or {}
-                        allowed = {"list_files", "read_file", "write_file", "safe_command", "open_app", "screenshot", "mouse", "keyboard", "inspect_windows", "inspect_window", "click_control", "type_text"}
                         if not isinstance(arguments, dict):
                             raise RuntimeError("Desktop tool arguments must be a JSON object.")
+                        action = arguments.get("action")
+                        args = arguments.get("args", {})
+                        if args is None:
+                            args = {}
+                        if isinstance(args, str) and action == "safe_command":
+                            args = {"command": args}
+                        if not isinstance(args, dict):
+                            raise RuntimeError("Arguments for desktop action '" + str(action) + "' must be an object; received " + type(args).__name__ + ".")
+                        allowed = {"list_files", "read_file", "write_file", "safe_command", "open_app", "screenshot", "mouse", "keyboard", "inspect_windows", "inspect_window", "click_control", "type_text"}
                         if action not in allowed:
                             raise RuntimeError("Desktop action '"+str(action)+"' is not allowed. Allowed actions: "+", ".join(sorted(allowed)))
                         if not isinstance(args, dict):
