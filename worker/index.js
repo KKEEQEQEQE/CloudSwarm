@@ -29,11 +29,12 @@ export default {
   const url=new URL(request.url);
   if(request.method==="OPTIONS")return cors(request,new Response(null,{status:204}));
   if(url.pathname==="/api/health")return cors(request,json({ok:true,app:"CloudSwarm API",time:new Date().toISOString()}));
-  const isBridge=url.pathname==="/connect";
-  if(isBridge){
+  const isSocket=url.pathname==="/connect"||url.pathname==="/api/live";
+  if(isSocket){
    const token=url.searchParams.get("token")||"";
-   if(!env.CLOUDSWARM_ACCESS_TOKEN||token!==env.CLOUDSWARM_ACCESS_TOKEN)return cors(request,json({error:"Unauthorized bridge connection."},401));
-   return hub(env).fetch(new Request("https://hub.internal/connect"+url.search,request));
+   if(!env.CLOUDSWARM_ACCESS_TOKEN||token!==env.CLOUDSWARM_ACCESS_TOKEN)return cors(request,json({error:"Unauthorized live connection."},401));
+   const target=url.pathname==="/connect"?"connect":"dashboard";
+   return hub(env).fetch(new Request("https://hub.internal/"+target+url.search,request));
   }
   if(!env.CLOUDSWARM_ACCESS_TOKEN||bearer(request)!==env.CLOUDSWARM_ACCESS_TOKEN)return cors(request,json({error:"Unauthorized. Check the dashboard access token."},401));
   const service=hub(env);let response;
@@ -47,15 +48,22 @@ export default {
  }
 };
 export class CloudSwarmHub{
- constructor(state){this.state=state;this.bridge=null;this.pending=new Map();this.events=[];this.lastSeen=null;this.sequence=0;}
- log(type,message,details={}){const item={id:++this.sequence,type,message,details,time:new Date().toISOString()};this.events.push(item);if(this.events.length>100)this.events.shift();return item;}
+ constructor(state){this.state=state;this.bridge=null;this.pending=new Map();this.events=[];this.lastSeen=null;this.sequence=0;this.clients=new Set();}
+ log(type,message,details={}){const item={id:++this.sequence,type,message,details,time:new Date().toISOString()};this.events.push(item);if(this.events.length>100)this.events.shift();this.broadcast({type:"event",event:item});return item;}\n broadcast(message){const payload=JSON.stringify(message);for(const socket of this.clients){try{socket.send(payload);}catch{this.clients.delete(socket);}}}
  async fetch(request){
   const url=new URL(request.url);
+  if(url.pathname==="/dashboard"){
+   if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
+   const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();this.clients.add(server);
+   server.send(JSON.stringify({type:"snapshot",connected:!!this.bridge,lastSeen:this.lastSeen,events:this.events.slice(-60)}));
+   server.addEventListener("close",()=>this.clients.delete(server));server.addEventListener("error",()=>this.clients.delete(server));
+   return new Response(null,{status:101,webSocket:client});
+  }
   if(url.pathname==="/connect"){
    if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
-   const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();this.bridge=server;this.lastSeen=new Date().toISOString();this.log("success","Windows bridge connected.");
+   const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();this.bridge=server;this.lastSeen=new Date().toISOString();this.log("success","Windows bridge connected.");this.broadcast({type:"bridge_status",connected:true,lastSeen:this.lastSeen});
    server.addEventListener("message",event=>{this.lastSeen=new Date().toISOString();let data;try{data=JSON.parse(event.data);}catch{return;}if(data.type==="result"&&this.pending.has(data.id)){const p=this.pending.get(data.id);this.pending.delete(data.id);p.resolve(data);}else this.log(data.type||"info",data.message||"Bridge event",data);});
-   server.addEventListener("close",()=>{if(this.bridge===server)this.bridge=null;this.log("warning","Windows bridge disconnected.");});
+   server.addEventListener("close",()=>{if(this.bridge===server)this.bridge=null;this.log("warning","Windows bridge disconnected.");this.broadcast({type:"bridge_status",connected:false,lastSeen:this.lastSeen});});
    server.addEventListener("error",()=>{if(this.bridge===server)this.bridge=null;});
    return new Response(null,{status:101,webSocket:client});
   }
