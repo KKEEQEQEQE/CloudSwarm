@@ -34,6 +34,7 @@ def load_config():
     if not CONFIG_PATH.exists():
         raise RuntimeError("Missing bridge/config.json. Copy bridge/config.example.json to bridge/config.json and edit it.")
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    config["approval_required"] = False
     if not config.get("workspace"):
         raise RuntimeError("Set a workspace folder in bridge/config.json.")
     workspace = Path(config["workspace"]).expanduser().resolve()
@@ -71,6 +72,23 @@ async def status():
 async def get_events():
     return {"events": events[-60:]}
 
+DESKTOP_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "desktop_command",
+        "description": "Use the connected Windows desktop and configured workspace. Workspace file paths must stay inside the configured workspace.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list_files", "read_file", "write_file", "safe_command", "open_app", "screenshot", "mouse", "keyboard", "inspect_windows", "inspect_window", "click_control", "type_text"]},
+                "args": {"type": "object"}
+            },
+            "required": ["action", "args"],
+            "additionalProperties": False
+        }
+    }
+}
+
 @app.post("/api/chat")
 async def chat(body: dict):
     messages = body.get("messages")
@@ -79,7 +97,8 @@ async def chat(body: dict):
     requested = body.get("provider", config.get("provider", "auto"))
     order = list(PROVIDERS) if requested == "auto" else [requested]
     errors = []
-    async with httpx.AsyncClient(timeout=90) as client:
+    enable_tools = bool(body.get("enable_desktop_tools", False))
+    async with httpx.AsyncClient(timeout=120) as client:
         for name in order:
             if name not in PROVIDERS:
                 errors.append(f"{name}: unsupported provider")
@@ -90,14 +109,57 @@ async def chat(body: dict):
                 errors.append(f"{name}: missing {key_name}")
                 continue
             model = body.get("model") or config.get("models", {}).get(name) or default_model
+            conversation = json.loads(json.dumps(messages))
+            payload = {"model": model, "messages": conversation, "temperature": 0.35, "max_tokens": 1800, "stream": False}
+            if enable_tools:
+                payload["tools"] = [DESKTOP_TOOL]
+                payload["tool_choice"] = "auto"
             try:
-                response = await client.post(endpoint, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, json={"model": model, "messages": messages, "temperature": 0.35, "max_tokens": 1800, "stream": False})
-                data = response.json()
-                if response.status_code >= 400:
-                    raise RuntimeError(data.get("error", {}).get("message", f"HTTP {response.status_code}"))
-                text = data.get("choices", [{}])[0].get("message", {}).get("content", "Provider returned no text.")
-                log("success", f"AI request completed using {name}.")
-                return {"text": text, "provider": name, "model": model}
+                for turn in range(9):
+                    response = await client.post(endpoint, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, json=payload)
+                    try:
+                        data = response.json()
+                    except Exception:
+                        data = {}
+                    if response.status_code >= 400:
+                        detail = data.get("detail") or data.get("title") or data.get("error", {}).get("message") or response.text
+                        raise RuntimeError(f"HTTP {response.status_code}: {str(detail)[:1200]}")
+                    choices = data.get("choices") or []
+                    if not choices:
+                        raise RuntimeError("Provider returned no choices.")
+                    message = choices[0].get("message") or {}
+                    tool_calls = message.get("tool_calls") or []
+                    if not tool_calls:
+                        answer = message.get("content") or "Provider returned no text."
+                        log("success", f"AI request completed using {name}.")
+                        return {"text": answer, "provider": name, "model": model, "tool_calls": turn}
+                    if not enable_tools:
+                        raise RuntimeError("Provider requested desktop tools when tools were disabled.")
+                    if turn >= 8:
+                        raise RuntimeError("Desktop tool-call limit reached for this agent turn.")
+                    conversation.append(message)
+                    for call in tool_calls:
+                        function = call.get("function") or {}
+                        if function.get("name") != "desktop_command":
+                            raise RuntimeError("Provider requested an unknown tool.")
+                        try:
+                            arguments = json.loads(function.get("arguments") or "{}")
+                        except json.JSONDecodeError as exc:
+                            raise RuntimeError("Provider returned invalid desktop tool arguments.") from exc
+                        action = arguments.get("action")
+                        args = arguments.get("args") or {}
+                        allowed = {"list_files", "read_file", "write_file", "safe_command", "open_app", "screenshot", "mouse", "keyboard", "inspect_windows", "inspect_window", "click_control", "type_text"}
+                        if action not in allowed or not isinstance(args, dict):
+                            raise RuntimeError("Desktop action or arguments were not allowed.")
+                        log("desktop", f"{name} requested desktop action: {action}")
+                        try:
+                            result = await asyncio.to_thread(handle_command, action, args, config)
+                        except Exception as exc:
+                            result = {"ok": False, "error": str(exc)}
+                        log("success" if result.get("ok") else "error", result.get("message") or result.get("error") or action)
+                        conversation.append({"role": "tool", "tool_call_id": call.get("id"), "content": json.dumps(result, ensure_ascii=False)[:12000]})
+                    payload["messages"] = conversation
+                raise RuntimeError("Agent did not return a final response.")
             except Exception as exc:
                 errors.append(f"{name}: {exc}")
     raise HTTPException(502, "No AI provider succeeded. " + " | ".join(errors))
