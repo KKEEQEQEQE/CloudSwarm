@@ -203,9 +203,10 @@ async def chat(body: dict):
                         return {"text": answer, "provider": name, "model": model, "tool_calls": total_tool_calls}
                     if not enable_tools:
                         raise RuntimeError("Provider requested desktop tools when tools were disabled.")
-                    if turn >= 8:
-                        raise RuntimeError("Desktop tool-call limit reached for this agent turn.")
+                    if turn >= 4:
+                        raise RuntimeError("Desktop tool-call limit reached after 5 model turns.")
                     conversation.append(message)
+                    payload["tool_choice"] = "auto"
                     for call in tool_calls:
                         total_tool_calls += 1
                         function = call.get("function") or {}
@@ -218,8 +219,12 @@ async def chat(body: dict):
                         action = arguments.get("action")
                         args = arguments.get("args") or {}
                         allowed = {"list_files", "read_file", "write_file", "safe_command", "open_app", "screenshot", "mouse", "keyboard", "inspect_windows", "inspect_window", "click_control", "type_text"}
-                        if action not in allowed or not isinstance(args, dict):
-                            raise RuntimeError("Desktop action or arguments were not allowed.")
+                        if not isinstance(arguments, dict):
+                            raise RuntimeError("Desktop tool arguments must be a JSON object.")
+                        if action not in allowed:
+                            raise RuntimeError("Desktop action '"+str(action)+"' is not allowed. Allowed actions: "+", ".join(sorted(allowed)))
+                        if not isinstance(args, dict):
+                            raise RuntimeError("Arguments for desktop action '"+str(action)+"' must be an object.")
                         log("desktop", f"{name} requested desktop action: {action}")
                         try:
                             executed_tool_actions += 1
