@@ -114,7 +114,9 @@ async def chat(body: dict):
             payload = {"model": model, "messages": conversation, "temperature": 0.35, "max_tokens": 1800, "stream": False}
             if enable_tools:
                 payload["tools"] = [DESKTOP_TOOL]
-                payload["tool_choice"] = "required" if require_tool else "auto"
+                payload["tool_choice"] = {"type": "function", "function": {"name": "desktop_command"}} if require_tool else "auto"
+                if name == "nvidia":
+                    payload["chat_template_kwargs"] = {"force_nonempty_content": True}
             executed_tool_actions = 0
             total_tool_calls = 0
             try:
